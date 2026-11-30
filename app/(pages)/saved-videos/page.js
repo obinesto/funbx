@@ -1,5 +1,5 @@
 import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
-import SavedVideosPageClient from "@/components/clients/SavedVideosPageClient";
+import SavedVideosPageClient from "@/components/feature/SavedVideosPage";
 import { getCurrentUser } from "@/lib/authConfig";
 import { getServerSavedVideos } from "@/lib/server/protectedData";
 import { redirect } from "next/navigation";

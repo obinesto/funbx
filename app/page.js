@@ -1,4 +1,4 @@
-import HomeFeedClient from "@/components/clients/HomeFeedClient";
+import HomeFeedClient from "@/components/feature/HomePage";
 import { getPopularVideos } from "@/lib/server/youtube";
 
 export const revalidate = 300;

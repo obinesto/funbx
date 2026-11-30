@@ -1,4 +1,4 @@
-import SubscriptionsPageClient from "@/components/clients/SubscriptionsPageClient";
+import SubscriptionsPageClient from "@/components/feature/SubscriptionsPage";
 import { getCurrentUser } from "@/lib/authConfig";
 import {
   getServerChannelInfo,

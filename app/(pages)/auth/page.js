@@ -1,4 +1,4 @@
-import AuthPageClient from "@/components/clients/AuthPageClient";
+import AuthPageClient from "@/components/feature/AuthPage";
 import { Suspense } from "react";
 
 export default function Auth() {

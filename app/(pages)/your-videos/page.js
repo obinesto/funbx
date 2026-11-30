@@ -1,4 +1,4 @@
-import YourVideosPageClient from "@/components/clients/YourVideosPageClient";
+import YourVideosPageClient from "@/components/feature/YourVideosPage";
 import { getCurrentUser } from "@/lib/authConfig";
 import { getServerUserVideos } from "@/lib/server/protectedData";
 import { redirect } from "next/navigation";

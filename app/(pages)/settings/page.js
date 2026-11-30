@@ -1,4 +1,4 @@
-import SettingsPageClient from "@/components/clients/SettingsPageClient";
+import SettingsPageClient from "@/components/feature/SettingsPage";
 
 export const metadata = {
   title: "Settings | FunBx",

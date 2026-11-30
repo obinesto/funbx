@@ -2,7 +2,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
-import { Play, Pause, Volume2, VolumeX, Maximize } from "lucide-react";
+import { Play, Pause, Volume2, VolumeX, Maximize, Minimize } from "lucide-react";
+import { toast } from "sonner";
 import { useYouTubePlayer } from "@/hooks/useYouTubePlayer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -18,11 +19,24 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
   const { mutate: addToHistory } = useAddToHistory();
 
   const playerRef = useRef(null);
+  const playerContainerRef = useRef(null);
   const uploadedVideoRef = useRef(null);
   const playerInstance = useRef(null);
   const prevVolume = useRef(100);
   const intervalRef = useRef(null);
   const playbackContextRef = useRef(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const updateFullscreen = () => {
+      setIsFullscreen(
+        Boolean(playerContainerRef.current) &&
+          document.fullscreenElement === playerContainerRef.current,
+      );
+    };
+    document.addEventListener("fullscreenchange", updateFullscreen);
+    return () => document.removeEventListener("fullscreenchange", updateFullscreen);
+  }, []);
 
   useEffect(() => {
     playbackContextRef.current = {
@@ -110,7 +124,6 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
       height: "100%",
       playerVars: {
         autoplay: 1,
-        modestbranding: 1,
         rel: 0,
         controls: 0,
         playsinline: 1,
@@ -233,11 +246,12 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
 
   return (
     <div
-      className="relative bg-black rounded-lg overflow-hidden group"
+      ref={playerContainerRef}
+      className="funbx-player relative bg-black rounded-lg overflow-hidden"
       role="region"
       aria-label="Video player"
     >
-      <div className="relative pt-[55%] sm:pt-[40%]">
+      <div className="funbx-player-viewport relative pt-[55%] sm:pt-[40%]">
         <div
           id={`player-${videoId}`}
           ref={playerRef}
@@ -248,20 +262,20 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
       </div>
 
       <div
-        className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-4 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="shrink-0 border-t border-white/10 bg-zinc-950 px-3 py-3 text-white sm:px-4"
         role="toolbar"
-        aria-label="Video controls"
+        aria-label="Funbx video controls"
       >
         <Slider
           value={[progress]}
           onValueChange={handleSeek}
           max={100}
           step={0.1}
-          className="mb-4 [&_[role=slider]]:bg-customRed cursor-pointer"
+          className="mb-3 min-h-6 cursor-pointer [&_[role=slider]]:bg-customRed"
           aria-label="Video progress"
         />
 
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Button
               variant="ghost"
@@ -277,7 +291,7 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
               )}
             </Button>
             <span
-              className="text-white text-sm"
+              className="whitespace-nowrap text-sm tabular-nums text-white"
               role="timer"
               aria-label="Video time"
             >
@@ -285,7 +299,7 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2">
             <Button
               variant="ghost"
               size="icon"
@@ -301,34 +315,43 @@ const VideoPlayer = ({ videoId, isUserVideo = false, videoUrl }) => {
                 <Volume2 className="h-5 w-5" />
               )}
             </Button>
-            <div className="w-24">
+            <div className="w-16 sm:w-24">
               <Slider
                 value={[volume]}
                 onValueChange={handleVolumeChange}
                 max={100}
                 step={1}
-                className="[&_[role=slider]]:bg-white"
+                className="min-h-6 [&_[role=slider]]:bg-white"
                 aria-label="Volume"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => {
-                const playerElement =
-                  playerRef.current?.parentElement?.parentElement;
-                if (playerElement) {
-                  if (document.fullscreenElement) {
-                    document.exitFullscreen();
+              onClick={async () => {
+                const playerElement = playerContainerRef.current;
+                if (!playerElement) return;
+                try {
+                  if (document.fullscreenElement === playerElement) {
+                    await document.exitFullscreen();
                   } else {
-                    playerElement.requestFullscreen();
+                    await playerElement.requestFullscreen();
                   }
+                } catch {
+                  toast.error(
+                    "Unable to change fullscreen mode. Try again in a supported browser.",
+                  );
                 }
               }}
               className="text-white hover:bg-white/20"
-              aria-label="Toggle fullscreen"
+              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+              aria-pressed={isFullscreen}
             >
-              <Maximize className="h-5 w-5" />
+              {isFullscreen ? (
+                <Minimize className="h-5 w-5" />
+              ) : (
+                <Maximize className="h-5 w-5" />
+              )}
             </Button>
           </div>
         </div>

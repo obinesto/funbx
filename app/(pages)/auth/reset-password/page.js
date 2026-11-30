@@ -1,4 +1,4 @@
-import ResetPasswordPageClient from "@/components/clients/ResetPasswordPageClient";
+import ResetPasswordPageClient from "@/components/feature/ResetPasswordPage";
 
 export default function ResetPasswordPage() {
   return <ResetPasswordPageClient />;

@@ -1,5 +1,5 @@
 import { cache } from "react";
-import VideoPageClient from "@/components/clients/videoPageClient";
+import VideoPageClient from "@/components/feature/VideoPage";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabaseConfig";

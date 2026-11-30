@@ -1,5 +1,5 @@
 import { dehydrate, HydrationBoundary, QueryClient } from "@tanstack/react-query";
-import HistoryPageClient from "@/components/clients/HistoryPageClient";
+import HistoryPageClient from "@/components/feature/HistoryPage";
 import { getCurrentUser } from "@/lib/authConfig";
 import { getServerWatchHistory } from "@/lib/server/protectedData";
 import { redirect } from "next/navigation";

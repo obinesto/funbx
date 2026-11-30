@@ -223,7 +223,7 @@ export default function VideoPageClient({ videoId, initialVideoData, error }) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="hover:text-customRed"
+                      className="hover:text-customRed p-0"
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -245,7 +245,7 @@ export default function VideoPageClient({ videoId, initialVideoData, error }) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="hover:text-customRed"
+                      className="hover:text-customRed p-0"
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
