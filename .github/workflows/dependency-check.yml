@@ -106,6 +106,8 @@ jobs:
       - name: Run project checks in .
         if: ${{ contains(fromJSON(needs.release-policy.outputs.projects), '.') }}
         working-directory: .
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: "ci-build-placeholder"
         run: |
           npm ci --strict-peer-deps
           npm ls --all
