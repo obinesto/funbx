@@ -59,7 +59,7 @@ jobs:
             await policy.checkReleaseAge({github, context, core, projects:
             JSON.parse(process.env.DEPENDENCY_PROJECTS)});
         env:
-          DEPENDENCY_PROJECTS: "[\".\"]"
+          DEPENDENCY_PROJECTS: '["."]'
       - name: "Policy decision: ${{ steps.policy.outputs.state }}. ${{ steps.policy.outputs.reason }}"
         env:
           POLICY_REASON: ${{ steps.policy.outputs.reason }}
@@ -106,6 +106,8 @@ jobs:
       - name: Run project checks in .
         if: ${{ contains(fromJSON(needs.release-policy.outputs.projects), '.') }}
         working-directory: .
+        env:
+          NEXT_PUBLIC_FIREBASE_API_KEY: "ci-build-placeholder"
         run: |
           npm ci --strict-peer-deps
           npm ls --all
