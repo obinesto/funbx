@@ -1,182 +1,38 @@
 # FunBx
 
-FunBx is a full-stack entertainment hub built with Next.js App Router, React, Supabase, Firebase Auth, Cloudinary, and the YouTube Data API. The project is currently in active development and is designed toward an SSR-first architecture.
+FunBx lets you watch YouTube videos, upload your own videos, and play games in the browser. Sign in with Google or with your email and password to keep a watch history, like or save videos, and follow channels.
 
-## Current Status
+The home feed uses recent watches and likes to suggest videos. Visitors can browse popular videos, search YouTube, and explore trending videos and games. The app supports light and dark themes, installation as a progressive web app, and optional push notifications.
 
-The app uses a hybrid model:
+## Run FunBx locally
 
-- Server-rendered pages for primary route data, including feed/trending-style pages, protected library pages, uploaded videos, subscriptions, and gaming pages.
-- Server actions for authenticated mutations such as likes, saved videos, subscriptions, clearing history, and deleting uploaded videos.
-- Client hooks only where client interactivity still needs them, such as auth state, video action status, search UI behavior, playback, optimistic card actions, and feed personalization fallback.
-- Route-level `loading.js` files for the main dynamic/protected surfaces, including gaming, game player, video, history, liked videos, saved videos, subscriptions, trending, and your videos.
+Use Node.js 26 and npm to match the dependency checks in GitHub Actions. Run these steps from the repository root.
 
-## Features
+1. Install the dependencies from the lockfile.
 
-- Authentication with Firebase email/password and Google sign-in.
-- Firebase session cookies for server-side route protection.
-- Supabase-backed user records, watch history, likes, saved videos, subscriptions, uploaded videos, and search cache.
-- YouTube playback, video details, related videos, search, and trending discovery.
-- User-uploaded video support with Cloudinary storage.
-- Protected user library pages:
-  - Watch history
-  - Liked videos
-  - Saved videos
-  - Subscriptions
-  - Your uploaded videos
-- GamePix-powered gaming section with category filtering and in-app game player pages.
-- PWA support through the app provider layer, `features/pwa`, and `public/sw.js`.
-- Responsive layout, dark/light theme support, reusable UI primitives, skeleton loading states, and toast feedback.
-- Sentry, Vercel Analytics, and Vercel Speed Insights integration.
+   ```sh
+   npm ci
+   ```
 
-## Tech Stack
+2. Create `.env.local` using the [configuration below](#configuration). For the home feed, set the Firebase web app values and at least one YouTube Data API key.
+3. To sign in and use the library, enable the sign-in providers in Firebase Authentication, [configure Firebase Admin and Supabase](#sessions-and-user-data), and [create the database tables](#set-up-supabase).
+4. Start the development server.
 
-- Next.js 16 App Router
-- React 19
-- Tailwind CSS
-- Radix UI primitives
-- TanStack Query for client queries and mutation status
-- Zustand for client state
-- Firebase client/auth/admin SDKs
-- Supabase
-- Cloudinary
-- YouTube Data API
-- GamePix API
-- Sentry
+   ```sh
+   npm run dev
+   ```
 
-## Architecture
+5. Open [localhost:3000](http://localhost:3000). To check that the server responds, open [the health route](http://localhost:3000/api/health). It returns `{"status":"ok"}` without checking external services.
 
-### App Routing
+## Configuration
 
-The `app` folder is kept focused on routes:
+Copy the variables for the features you need into `.env.local`. Keep this file out of version control. Next.js exposes values prefixed with `NEXT_PUBLIC_` to the browser. Keep service credentials and private keys on the server.
 
-```text
-app/
-|-- (pages)/              # User-facing app routes
-|-- api/                  # API route handlers
-|-- layout.js             # Root shell and providers
-|-- loading.js            # Root loading fallback
-`-- page.js               # Home page
-```
+### Video discovery and sign-in
 
-The `(pages)` route group keeps page routes together without adding a URL segment. Route folders own their `page.js` and, where useful, their `loading.js`.
+Use the configuration from your Firebase web app. Enable Email/Password, Google, or both in Firebase Authentication. For Google sign-in, add your local or deployed hostname to the authorized domains.
 
-### Server Data Layer
-
-Server-only data access lives under `lib/server`:
-
-```text
-lib/server/
-|-- games.js              # GamePix catalog and game detail fetches
-|-- protectedActions.js   # Server actions for protected mutations
-|-- protectedData.js      # SSR data for protected library pages
-|-- userRecord.js         # Server-side user record helpers
-`-- youtube.js            # YouTube API fetches, trending, search, cache-aware helpers
-```
-
-Protected pages call `getCurrentUser()` first, redirect unauthenticated users, then load their data on the server. Client page components receive `initial...` props and manage only local UI updates after mutations.
-
-### Client Layer
-
-Client-only code is separated by role:
-
-```text
-components/
-|-- clients/              # Route-level client components
-|-- global/               # Shared app components
-`-- ui/                   # Reusable design primitives
-
-hooks/
-|-- useProtectedFeatures.js
-|-- useQueries.js
-`-- useYouTubePlayer.js
-
-store/
-|-- authStore.js
-|-- playerStore.js
-`-- uiStore.js
-
-providers/
-|-- AuthProvider.jsx
-|-- PromptProvider.jsx
-|-- ThemeProvider.jsx
-`-- index.js
-```
-
-`hooks/useQueries.js` keeps query/mutation hooks that are still client-owned: feed, search, video details fallback, related videos, history write, action status checks, and upload/delete mutations.
-
-### API Routes
-
-The API folder is used for browser-to-server boundaries and integrations that need route handlers:
-
-```text
-app/api/
-|-- cron/supabase-keepalive
-|-- history
-|-- likes
-|-- saved-videos
-|-- search
-|-- session
-|-- subscriptions
-|-- users
-|-- videos
-`-- youtube/[resourceType]
-```
-
-These routes support auth session syncing, client-side action status checks, uploads, search, YouTube proxying, user records, and existing client flows. SSR page data doesn't need a browser API hop is handled directly in `lib/server`.
-
-### Design Code Architecture
-
-The UI is organized around a few stable layers:
-
-- `components/ui`: base primitives and shadcn-style building blocks.
-- `components/global`: reusable product components such as navigation, sidebar, video cards, video player, game cards, dialogs, and dashboard loading shells.
-- `components/clients`: route-specific interactive components. These should receive server-loaded data and own only local presentation state.
-- `utils`: formatting and shape-mapping helpers used by both client components and page rendering.
-- Tailwind CSS is the styling system, with responsive grids, cards, skeleton states, and theme-aware color utilities.
-
-Current design direction:
-
-- Dashboard/product UI is dense, scannable, and content-first.
-- Cards are used for repeated content and loading frames.
-- Route loading states should mirror the final layout.
-- Server-rendered pages should avoid client spinners for initial data whenever SSR can provide it.
-- Client state should enhance the page after render, not be the first source of visible content.
-
-### Data Flow
-
-Typical protected page flow:
-
-```text
-request route
-  -> getCurrentUser()
-  -> redirect if unauthenticated
-  -> load data from lib/server/protectedData.js
-  -> render page client with initial data
-  -> user action calls server action
-  -> local state updates the visible list
-```
-
-Typical video/card action flow:
-
-```text
-VideoCard
-  -> useVideoActions/useProtectedFeatures
-  -> server action in lib/server/protectedActions.js
-  -> invalidate small status query when needed
-  -> optional local callback updates parent page state
-```
-
-## Environment Variables
-
-Create a `.env` or `.env.local` file with the values needed for the features you run locally:
-
-```env
-# Supabase
-NEXT_PUBLIC_SUPABASE_URL=
-SUPABASE_SERVICE_ROLE_KEY=
-
-# Firebase client
+```dotenv
 NEXT_PUBLIC_FIREBASE_API_KEY=
 NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=
 NEXT_PUBLIC_FIREBASE_PROJECT_ID=
@@ -184,88 +40,72 @@ NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=
 NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
 NEXT_PUBLIC_FIREBASE_APP_ID=
 
-# Firebase admin
+YOUTUBE_API_KEY=
+# Optional fallback keys for quota errors
+YOUTUBE_API_KEY2=
+YOUTUBE_API_KEY3=
+```
+
+Enable YouTube Data API v3 for the project that supplies the key. If the feed is empty, check the key, quota, and network access to the API.
+
+### Sessions and user data
+
+Use a service account from the same Firebase project as the web app. Copy `project_id`, `client_email`, and `private_key` into the corresponding Admin variables. Keep the `BEGIN PRIVATE KEY` and `END PRIVATE KEY` lines. For a single-line value in `.env.local`, use literal `\n` sequences between lines.
+
+Use the project URL and service role key from the same Supabase project.
+
+```dotenv
 FIREBASE_ADMIN_PROJECT_ID=
 FIREBASE_ADMIN_CLIENT_EMAIL=
 FIREBASE_ADMIN_PRIVATE_KEY=
-
-# YouTube API key rotation. Helps to increase use limit
-YOUTUBE_API_KEY=
-YOUTUBE_API_KEY2=
-YOUTUBE_API_KEY3=
-
-# Cloudinary uploads
-NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=
-CLOUDINARY_API_KEY=
-CLOUDINARY_API_SECRET=
-
-# GamePix
-GAMEPIX_SID=1
-
-# PWA push notifications
-AUTHOR_EMAIL=
-NEXT_PUBLIC_VAPID_PUBLIC_KEY=
-VAPID_PRIVATE_KEY=
-
-# Password reset via email
-PASSWORD_RESET_OTP_SECRET=
-RESEND_API_KEY=
-
-# Optional app/runtime values
-NEXT_PUBLIC_BASE_URL=
-NEXT_PUBLIC_DOMAIN_URL=
-CRON_SECRET=
+NEXT_PUBLIC_SUPABASE_URL=
+SUPABASE_SERVICE_ROLE_KEY=
 ```
 
-## Getting Started
+On Vercel, set the variables for each deployment environment and redeploy after changes. Firebase Admin reads its credentials when an authentication operation needs them. If sign-in fails after a successful build, check all three Admin values in the affected environment.
 
-```bash
-npm install
-npm run dev
-```
+### Set up Supabase
 
-Production build:
+Use a fresh development database with `uuid_generate_v4()` available from the `uuid-ossp` extension. Run the SQL files in the Supabase SQL Editor in this order.
 
-```bash
-npm run build
-npm start
-```
+1. [User profiles](lib/migrations/01_users.sql)
+2. [Uploads, history, likes, saves, and subscriptions](lib/migrations/02_users_interactions.sql)
+3. [Search cache](lib/migrations/03_search_cache.sql)
+4. [Password reset codes](lib/migrations/03_password_reset_otps.sql)
 
-Note: the current `npm start` script runs `next build && next start`.
+The scripts create triggers and change access policies. Review them before applying them to an existing database. The user and password reset scripts disable row-level security on their tables. Review grants and access controls before using real user data.
 
-## Scripts
+### Optional features
 
-```text
-npm run dev      # Start the development server
-npm run build    # Build for production
-npm start        # Build, then start the production server
-npm run lint     # Run ESLint
-```
+| Feature | Configuration |
+| --- | --- |
+| Video uploads | Set `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` for the same Cloudinary account. |
+| Password reset | Set `PASSWORD_RESET_OTP_SECRET` and `RESEND_API_KEY`. The [email sender](lib/server/passwordResetOtp.js) must be authorized in Resend. |
+| Push notifications | Set `AUTHOR_EMAIL` to a contact address. Use a matching Web Push key pair for `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. |
+| Games | Set `GAMEPIX_SID` to your GamePix publisher ID. The default is `1`. |
 
-## Project Structure
+## Development commands
 
-```text
-funbx/
-|-- app/                  # App Router pages, API routes, root layout/loading
-|-- components/           # Route clients, global components, UI primitives
-|-- features/             # Feature modules such as PWA support
-|-- hooks/                # Client hooks for queries, mutations, player behavior
-|-- lib/                  # Server, client, database, Firebase, Supabase modules
-|-- providers/            # Root client providers
-|-- public/               # Static assets and service worker
-|-- store/                # Zustand stores
-`-- utils/                # Formatting and mapping utilities
-```
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Run the development server. |
+| `npm run lint` | Check the project with ESLint. |
+| `npm run build` | Create a production build. |
+| `npm start` | Build and serve the production app locally. This command runs the build itself. |
+| `node --test .github/scripts/dependabot-policy.test.cjs` | Test the dependency policy with simulated GitHub and registry responses. |
 
-## Development Notes
+## Project structure
 
-- Prefer `lib/server` for data that can be fetched during SSR.
-- Prefer server actions for authenticated mutations.
-- Keep `app/api` for browser boundaries, third-party proxy routes, uploads, cron, session syncing, and client status checks.
-- Avoid reintroducing protected list-fetching hooks for pages that already receive SSR data.
-- Add `loading.js` beside routes where server work may be noticeable during navigation.
-- Keep route clients thin: receive data, render UI, perform local optimistic updates.
+FunBx uses Next.js 16 App Router and React 19. The [route group](app/(pages)) organizes pages without adding a URL segment. The [root layout](app/layout.js) sets up the app shell and [providers](providers/index.js).
+
+- **Pages and data.** Routes in [app](app) render interactive views from [components/feature](components/feature). Server code in [lib/server](lib/server) loads data. Route handlers in [app/api](app/api) handle browser requests, uploads, session cookies, and external integrations.
+- **Video library.** Protected pages verify the Firebase session and load the signed-in user's data. [Library loaders](lib/server/protectedData.js) populate the TanStack Query cache with likes and saves so cards can reuse them. [Server actions](lib/server/protectedActions.js) handle changes and refresh affected pages.
+- **Client behavior.** [Query hooks](hooks/useQueries.js) handle feed personalization, search, and video actions. [Authenticated requests](lib/client/authRequests.js) get a current Firebase token and retry a 401 once. [Zustand stores](store) track authentication, playback, and UI state.
+- **Interface.** Shared components live in [components/global](components/global). [UI primitives](components/ui) use Radix UI and Tailwind CSS. Routes with custom loading states have a `loading.js` file alongside `page.js`.
+- **Installation and notifications.** See [features/pwa](features/pwa) and the [service worker](public/sw.js).
+
+The app integrates Sentry, Vercel Analytics, and Vercel Speed Insights. For security updates and failed dependency checks, see the [Dependabot guide](.github/DEPENDENCY_UPDATES.md).
 
 ## License
 
-This project is licensed under the MIT License.
+[MIT License](LICENSE)
