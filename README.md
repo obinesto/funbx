@@ -1,6 +1,6 @@
 # FunBx
 
-FunBx lets you watch YouTube videos, upload your own videos, and play games in the browser. Sign in with Google or with your email and password to keep a watch history, like or save videos, and follow channels.
+FunBx lets you watch videos, upload yours, and play games in the browser. Sign in with Google or with your email and password to keep a watch history, like or save videos, and follow channels.
 
 The home feed uses recent watches and likes to suggest videos. Visitors can browse popular videos, search YouTube, and explore trending videos and games. The app supports light and dark themes, installation as a progressive web app, and optional push notifications.
 
