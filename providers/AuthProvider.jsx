@@ -72,15 +72,9 @@ export function AuthProvider({ children }) {
   if (loading && isOnline) {
     return (
       <div className="fixed inset-0 z-[100] flex min-h-dvh items-center justify-center bg-background px-4 text-foreground">
-        <div className="w-full max-w-sm space-y-4 text-center">
+        <div className="w-full max-w-sm">
           <div className="flex animate-pulse justify-center">
             <BrandLogo />
-          </div>
-          <div>
-            <p className="text-base font-semibold">Checking your session</p>
-            <p className="text-sm text-muted-foreground">
-              Getting the app ready for you.
-            </p>
           </div>
         </div>
       </div>
