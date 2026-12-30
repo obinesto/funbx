@@ -95,6 +95,7 @@ const SideBar = () => {
     const content = (
       <Link
         href={item.link}
+        prefetch={item.requiresAuth ? false : undefined}
         onClick={handleNavigation}
         className={cn(
           "flex min-h-11 cursor-pointer items-center rounded-lg px-4 py-2.5 text-sm transition-colors hover:bg-accent hover:text-accent-foreground",

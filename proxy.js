@@ -27,6 +27,7 @@ export function proxy(request) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/auth";
     loginUrl.searchParams.set("next", `${pathname}${request.nextUrl.search}`);
+    loginUrl.searchParams.set("session", "invalid");
     return NextResponse.redirect(loginUrl);
   }
 

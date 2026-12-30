@@ -32,6 +32,11 @@ const SESSION_ERROR_CODES = [
 const isBrowserOffline = () =>
   typeof navigator !== "undefined" && navigator.onLine === false;
 
+// The Firebase listener and sign-in handlers can receive the same token.
+let sessionWrite;
+let syncedToken;
+let clearingSession;
+
 async function syncSessionCookie(token, { required = false } = {}) {
   if (!token) return false;
 
@@ -42,39 +47,65 @@ async function syncSessionCookie(token, { required = false } = {}) {
     return false;
   }
 
+  if (syncedToken === token && !sessionWrite) return true;
+  if (sessionWrite?.token !== token) {
+    const previous = sessionWrite?.promise || clearingSession;
+    syncedToken = undefined;
+    const promise = (async () => {
+      await previous?.catch(() => {});
+      if (sessionWrite?.token !== token) return false;
+      const response = await fetch("/api/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: token }),
+      });
+      if (!response.ok) {
+        const error = new Error("Unable to renew your session. Please try again.");
+        error.status = response.status;
+        throw error;
+      }
+      if (sessionWrite?.token !== token) return false;
+      syncedToken = token;
+      return true;
+    })();
+    sessionWrite = { token, promise };
+  }
+  const pending = sessionWrite;
   try {
-    const response = await fetch("/api/session", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ idToken: token }),
-    });
-
-    if (!response.ok) {
-      const error = new Error("Unable to renew your session. Please try again.");
-      error.status = response.status;
-      throw error;
+    const synced = await pending.promise;
+    if (!synced && required) {
+      throw new Error("Your account changed. Please try again.");
     }
-
-    return true;
+    return synced;
   } catch (error) {
     if (required) {
       throw error;
     }
     console.warn("Session cookie sync skipped:", error);
     return false;
+  } finally {
+    if (sessionWrite === pending) sessionWrite = undefined;
   }
 }
 
 async function clearSessionCookie() {
-  if (isBrowserOffline()) {
-    return;
+  const hadSession = syncedToken || authStore.getState().isAuthenticated ||
+    (typeof document !== "undefined" && document.cookie.split("; ").includes("funbx_session=1"));
+  const pending = sessionWrite?.promise;
+  sessionWrite = undefined;
+  syncedToken = undefined;
+  if (isBrowserOffline()) return;
+  if (clearingSession) return clearingSession;
+  if (!pending && !hadSession) return;
+  clearingSession = (async () => {
+    await pending?.catch(() => {});
+    await fetch("/api/session", { method: "DELETE" }).catch(() => {});
+  })();
+  try {
+    await clearingSession;
+  } finally {
+    clearingSession = undefined;
   }
-
-  await fetch("/api/session", {
-    method: "DELETE",
-  }).catch(() => { });
 }
 
 const authStore = create((set) => ({
@@ -90,7 +121,8 @@ const authStore = create((set) => ({
   logout: async () => {
     try {
       await signOut(auth);
-      await clearSessionCookie();
+      if (clearingSession) await clearingSession;
+      else if (syncedToken || sessionWrite) await clearSessionCookie();
       set({
         user: null,
         token: null,
@@ -193,7 +225,8 @@ const authStore = create((set) => ({
       }
 
       await signOut(auth);
-      await clearSessionCookie();
+      if (clearingSession) await clearingSession;
+      else if (syncedToken || sessionWrite) await clearSessionCookie();
 
       set({
         user: null,
@@ -491,10 +524,11 @@ const authStore = create((set) => ({
       isAuthenticated: false,
       error: message,
     });
-    await signOut(auth).catch(() => { });
+    await signOut(auth).catch(() => {});
     // Do not clear a different account that signed in while sign-out completed.
     if (auth.currentUser && auth.currentUser !== currentUser) return;
-    await clearSessionCookie();
+    if (clearingSession) await clearingSession;
+    else if (syncedToken || sessionWrite) await clearSessionCookie();
     if (typeof window !== "undefined") {
       const next = window.location.pathname + window.location.search;
       if (window.location.pathname !== "/auth") {
@@ -531,12 +565,13 @@ const authStore = create((set) => ({
     }
   },
 
-  refreshSession: async (expectedEmail) => {
+  refreshSession: async (expectedEmail, force = false) => {
     if (!auth.currentUser) {
       await authStore.getState().expireSession();
       return false;
     }
     const currentUser = auth.currentUser;
+    if (force) syncedToken = undefined;
     let token = await authStore.getState().getFreshToken(false, expectedEmail || currentUser.email);
     try {
       await syncSessionCookie(token, { required: true });
@@ -586,6 +621,7 @@ onIdTokenChanged(auth, async (currentUser) => {
 
     try {
       const token = await currentUser.getIdToken();
+      if (auth.currentUser !== currentUser) return;
       const sessionSynced = await syncSessionCookie(token);
       // If getIdToken() succeeds, Firebase has handled token refresh if needed.
       // The token is valid.
@@ -627,6 +663,7 @@ onIdTokenChanged(auth, async (currentUser) => {
     }
 
     await clearSessionCookie();
+    if (auth.currentUser) return;
     authStore.setState({
       user: null,
       token: null,
@@ -648,6 +685,8 @@ if (typeof window !== "undefined") {
 
     try {
       const token = await currentUser.getIdToken();
+      if (auth.currentUser !== currentUser) return;
+      syncedToken = undefined;
       const sessionSynced = await syncSessionCookie(token);
       if (auth.currentUser !== currentUser) return;
       authStore.setState({

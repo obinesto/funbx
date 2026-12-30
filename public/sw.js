@@ -1,6 +1,5 @@
-const STATIC_CACHE = "funbx-static-v1";
-const RUNTIME_CACHE = "funbx-runtime-v1";
-const RSC_CACHE = "funbx-rsc-v1";
+const STATIC_CACHE = "funbx-static-v2";
+const RUNTIME_CACHE = "funbx-runtime-v2";
 const OFFLINE_URL = "/offline.html";
 
 const PRECACHE_URLS = [
@@ -12,186 +11,61 @@ const PRECACHE_URLS = [
   "/web-app-manifest-512x512.png",
 ];
 
-const PAGE_CACHE_URLS = [
-  "/",
-  "/auth",
-  "/auth/reset-password",
-  "/gaming",
-  "/history",
-  "/liked-videos",
-  "/movies",
-  "/music",
-  "/saved-videos",
-  "/settings",
-  "/studio/upload",
-  "/subscriptions",
-  "/trending",
-  "/your-videos",
-];
-
-async function cacheResponse(cacheName, request, response) {
-  if (!response?.ok || response.redirected) {
-    return;
-  }
-
-  const responseClone = response.clone();
-  const cache = await caches.open(cacheName);
-  await cache.put(request, responseClone);
-}
-
-async function warmPageCache() {
-  const cache = await caches.open(RUNTIME_CACHE);
-
-  await Promise.allSettled(
-    PAGE_CACHE_URLS.map(async (url) => {
-      const request = new Request(url, {
-        credentials: "same-origin",
-        redirect: "follow",
-      });
-      const response = await fetch(request);
-
-      if (response.ok && !response.redirected) {
-        await cache.put(request, response);
-      }
-    }),
-  );
-}
-
-async function getCachedNavigationResponse(request, isNextRoutePayload) {
-  if (isNextRoutePayload) {
-    return (
-      (await caches.match(request)) ||
-      new Response(null, {
-        status: 503,
-        statusText: "Offline",
-      })
-    );
-  }
-
-  const url = new URL(request.url);
-  const pathOnlyUrl = new URL(url.pathname, self.location.origin);
-
-  const responses = await Promise.all([
-    caches.match(request),
-    caches.match(pathOnlyUrl.href),
-    caches.match(OFFLINE_URL),
-  ]);
-
-  return responses.find(Boolean);
-}
-
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    Promise.all([
-      caches.open(STATIC_CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
-      warmPageCache(),
-    ]).then(() => self.skipWaiting()),
+    caches.open(STATIC_CACHE)
+      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then(() => self.skipWaiting()),
   );
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(
-          keys
-            .filter(
-              (key) =>
-                key !== STATIC_CACHE &&
-                key !== RUNTIME_CACHE &&
-                key !== RSC_CACHE,
-            )
-            .map((key) => caches.delete(key)),
-        ),
-      )
-      .then(() => self.clients.claim()),
+    caches.keys().then((keys) => Promise.all(
+      keys.filter((key) => key.startsWith("funbx-") &&
+        key !== STATIC_CACHE && key !== RUNTIME_CACHE)
+        .map((key) => caches.delete(key)),
+    )).then(() => self.clients.claim()),
   );
 });
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-
-  if (request.method !== "GET") {
-    return;
-  }
-
+  if (request.method !== "GET") return;
   const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
 
-  if (url.origin !== self.location.origin) {
+  if (request.headers.get("RSC") === "1" || url.searchParams.has("_rsc")) {
+    event.respondWith(fetch(request).catch(() => new Response(null, { status: 503 })));
+    return;
+  }
+  if (request.mode === "navigate") {
+    event.respondWith(fetch(request).catch(async () => {
+      const cache = await caches.open(STATIC_CACHE);
+      return (await cache.match(OFFLINE_URL)) || Response.error();
+    }));
     return;
   }
 
-  const isNextRoutePayload =
-    request.headers.get("RSC") === "1" || url.searchParams.has("_rsc");
-
-  if (request.mode === "navigate" || isNextRoutePayload) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          event.waitUntil(
-            cacheResponse(
-              isNextRoutePayload ? RSC_CACHE : RUNTIME_CACHE,
-              request,
-              response,
-            ),
-          );
-          return response;
-        })
-        .catch(async () => {
-          return getCachedNavigationResponse(request, isNextRoutePayload);
-        }),
-    );
+  // Only immutable build assets and the public offline shell are cacheable.
+  if (request.headers.has("Authorization") || url.search) return;
+  if (PRECACHE_URLS.includes(url.pathname)) {
+    event.respondWith(caches.open(STATIC_CACHE).then(async (cache) =>
+      (await cache.match(request)) || fetch(request),
+    ));
     return;
   }
-
-  if (
-    url.pathname.startsWith("/api/youtube/") ||
-    url.pathname.startsWith("/api/search") ||
-    url.pathname.startsWith("/api/games")
-  ) {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          event.waitUntil(cacheResponse(RUNTIME_CACHE, request, response));
-          return response;
-        })
-        .catch(async () => {
-          return (
-            (await caches.match(request)) ||
-            new Response(JSON.stringify({ error: "Offline" }), {
-              status: 503,
-              headers: { "Content-Type": "application/json" },
-            })
-          );
-        }),
-    );
-    return;
-  }
-
-  if (url.pathname.startsWith("/api/")) {
-    return;
-  }
-
-  if (
-    ["style", "script", "worker", "image", "font", "manifest"].includes(
-      request.destination,
-    ) ||
-    url.pathname.startsWith("/_next/static/")
-  ) {
-    event.respondWith(
-      caches.match(request).then((cachedResponse) => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-
-        return fetch(request).then((response) => {
-          event.waitUntil(cacheResponse(RUNTIME_CACHE, request, response));
-          return response;
-        });
-      }),
-    );
-  }
+  if (!url.pathname.startsWith("/_next/static/")) return;
+  event.respondWith(caches.open(RUNTIME_CACHE).then(async (cache) => {
+    const cached = await cache.match(request);
+    if (cached) return cached;
+    const response = await fetch(request);
+    if (response.ok && !response.redirected &&
+        !/private|no-store/i.test(response.headers.get("Cache-Control") || "")) {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  }));
 });
 
 self.addEventListener("push", (event) => {

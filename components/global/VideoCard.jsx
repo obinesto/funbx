@@ -187,6 +187,7 @@ const VideoCard = ({
   return (
     <>
       <Link
+        prefetch={false}
         href={`/video/${videoId}/${channelTittleFormatter()}`}
         ref={cardElementRef}
         id={`video-card-${videoId}`}

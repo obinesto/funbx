@@ -45,6 +45,9 @@ export function AuthProvider({ children }) {
     if (!loading) {
       const currentPath = `${pathname}${window.location.search}`;
 
+      if (isProtectedRoute && isAuthenticated) {
+        sessionStorage.removeItem("funbx-session-repair");
+      }
       // Handle protected routes
       if (isOnline && isProtectedRoute && !isAuthenticated) {
         router.replace(`/auth?next=${encodeURIComponent(currentPath)}`);

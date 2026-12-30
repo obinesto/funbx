@@ -7,7 +7,7 @@ export default async function YourVideosPage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/auth?next=/your-videos");
+    redirect("/auth?next=/your-videos&session=invalid");
   }
 
   try {

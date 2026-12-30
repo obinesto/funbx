@@ -51,7 +51,7 @@ export default function PrivacyPage() {
         <h2 className="text-xl font-semibold">Your Choices</h2>
         <p className="leading-7 text-muted-foreground">
           You can manage account-related actions from{" "}
-          <Link href="/settings" className="text-customRed hover:underline">
+          <Link prefetch={false} href="/settings" className="text-customRed hover:underline">
             Settings
           </Link>
           . You may also contact the project maintainer to request support with

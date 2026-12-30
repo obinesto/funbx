@@ -18,18 +18,25 @@ import {
 const STALE_TIME = 1000 * 60 * 5; // 5 minutes
 const CACHE_TIME = 1000 * 60 * 60 * 24 * 7; // 1 week
 
-export const useFeed = (options = {}) => {
+export const useFeed = ({ initialVideos = [], initialVideosAt } = {}) => {
   const { isAuthenticated, token, user } = authStore();
 
   return useQuery({
-    queryKey: ["feed", { isAuthenticated }],
+    queryKey: ["feed", isAuthenticated ? user?.email : null],
+    enabled: !isAuthenticated || Boolean(user?.email && token),
+    initialData: !isAuthenticated && initialVideos.length ? initialVideos : undefined,
+    initialDataUpdatedAt: initialVideosAt,
     queryFn: async () => {
       try {
         if (isAuthenticated && user?.email && token) {
           // Fetch user's watch history and likes
           const [historyResponse, likesResponse] = await Promise.all([
-            fetchWithAuth(`/api/history?email=${encodeURIComponent(user.email)}`, {}, user.email).catch(() => null), // Prevent Promise.all from rejecting if one fails
-            fetchWithAuth(`/api/likes?email=${encodeURIComponent(user.email)}`, {}, user.email).catch(() => null),
+            fetchWithAuth(
+              `/api/history?email=${encodeURIComponent(user.email)}`, {}, user.email,
+            ).catch(() => null),
+            fetchWithAuth(
+              `/api/likes?email=${encodeURIComponent(user.email)}`, {}, user.email,
+            ).catch(() => null),
           ]);
 
           const historyData = historyResponse?.ok
@@ -45,13 +52,13 @@ export const useFeed = (options = {}) => {
             ...(likesData?.likes || []),
           ].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
 
-          // remove any duplicate videoIds, truncate and then join them
+          // A video can appear in both history and likes.
           if (combinedInteractions.length) {
-            const seedVideoIds = [...new Set(combinedInteractions)];
-            let newSeedVideoIds = seedVideoIds.slice(0, 10);
-            newSeedVideoIds = newSeedVideoIds
+            const ids = combinedInteractions
               .map((item) => item.video_id)
-              .join(",");
+              .filter((id) => /^[A-Za-z0-9_-]{11}$/.test(id));
+            const newSeedVideoIds = [...new Set(ids)].slice(0, 10).join(",");
+            if (!newSeedVideoIds) return fetchGuestFeed();
             const { data: videos } = await axios.get("/api/youtube/videos", {
               params: {
                 part: "snippet",
@@ -60,7 +67,7 @@ export const useFeed = (options = {}) => {
             });
 
             // Get video titles to use as search seeds
-            const seedVideos = videos.items;
+            const seedVideos = videos.items || [];
 
             if (seedVideos.length) {
               Sentry.addBreadcrumb({
@@ -70,8 +77,14 @@ export const useFeed = (options = {}) => {
                 level: "info",
               });
 
-              // Search for each seed video's related content
-              const searchPromises = seedVideos.map(
+              // Titles in different categories represent different searches.
+              const seeds = new Map(
+                seedVideos.map((video) => [
+                  JSON.stringify([video.snippet.title, video.snippet.categoryId]),
+                  video,
+                ]),
+              );
+              const searchPromises = [...seeds.values()].map(
                 (video) =>
                   axios
                     .get("/api/youtube/search", {
@@ -96,9 +109,9 @@ export const useFeed = (options = {}) => {
               const allSearchItems = searchResults.flatMap(
                 (result) => result.data.items || [],
               );
-              const uniqueVideoIds = [
-                ...new Set(allSearchItems.map((item) => item.id.videoId)),
-              ];
+              const uniqueVideoIds = [...new Set(
+                allSearchItems.map((item) => item.id.videoId).filter(Boolean),
+              )];
 
               if (uniqueVideoIds.length > 0) {
                 Sentry.addBreadcrumb({
@@ -107,22 +120,17 @@ export const useFeed = (options = {}) => {
                   level: "info",
                 });
 
-                const detailsItems = await fetchYouTubeVideosByIds(uniqueVideoIds);
-                // combine feed source for a more unique feed page
-                let combinedFeed = [
-                  ...(await fetchGuestFeed()),
-                  ...detailsItems,
-                ];
-
-                // remove duplicate videos
-                const uniqueFeed = [
-                  ...new Map(
-                    combinedFeed.map((video) => [video.id, video]),
-                  ).values(),
-                ];
-
-                const randomizedFeed = shuffleArray(uniqueFeed);
-                return randomizedFeed.splice(0, 50);
+                // Sample the full pool before requesting details. The popular
+                // videos already have metadata, and only 50 cards are displayed.
+                const popular = await fetchGuestFeed();
+                const byId = new Map(popular.map((video) => [video.id, video]));
+                const pool = [...new Set([...byId.keys(), ...uniqueVideoIds])];
+                const selected = shuffleArray(pool).slice(0, 50);
+                const missing = selected.filter((id) => !byId.has(id));
+                const details = await fetchYouTubeVideosByIds(missing);
+                for (const video of details) byId.set(video.id, video);
+                const feed = selected.map((id) => byId.get(id)).filter(Boolean);
+                return feed.length ? feed : popular;
               }
             }
           }
@@ -134,43 +142,40 @@ export const useFeed = (options = {}) => {
       }
     },
     staleTime: STALE_TIME,
-    cacheTime: CACHE_TIME,
-    refetchOnWindowFocus: false,
-    retry: (failureCount, error) => {
-      return failureCount < 2 && !error.message.includes("quota exceeded");
-    },
-    ...options,
+    gcTime: STALE_TIME,
+    refetchOnWindowFocus: true,
+    retry: false,
   });
 };
 
 export const useSearchVideos = (query) => {
   return useQuery({
-    queryKey: ["search", query],
-    queryFn: async () => {
+    queryKey: ["search", query.trim().toLowerCase()],
+    queryFn: async ({ signal }) => {
       if (!query) return [];
       try {
         Sentry.addBreadcrumb({
           category: "search",
-          message: `Searching for: "${query}"`,
+          message: "Searching for videos",
           level: "info",
         });
         const { data } = await axios.get("/api/search", {
+          signal,
           params: {
             q: query,
           },
         });
         return data;
       } catch (error) {
+        if (signal.aborted) throw error;
         handleApiError(error);
-        return [];
       }
     },
-    enabled: Boolean(query),
+    enabled: Boolean(query.trim() && query.length <= 200),
     staleTime: 1000 * 60 * 60, // 1 hour
-    cacheTime: CACHE_TIME,
+    gcTime: CACHE_TIME,
     refetchOnWindowFocus: false,
-    retry: (failureCount, error) =>
-      failureCount < 2 && !error.message.includes("quota exceeded"),
+    retry: false,
   });
 };
 
@@ -215,16 +220,14 @@ export const useVideoDetails = (videoId, options = {}) => {
     },
     enabled: Boolean(videoId && options.enabled !== false),
     staleTime: STALE_TIME,
-    cacheTime: CACHE_TIME,
-    retry: (failureCount, error) => {
-      return failureCount < 2 && !error.message.includes("quota exceeded");
-    },
+    gcTime: CACHE_TIME,
+    retry: false,
   });
 };
 
 export const useRelatedVideos = (videoId, videoTitle) => {
   return useQuery({
-    queryKey: ["relatedVideos", videoId],
+    queryKey: ["relatedVideos", videoId, videoTitle],
     queryFn: async () => {
       if (!videoTitle) {
         throw new Error("Video title is required to fetch related videos");
@@ -244,7 +247,7 @@ export const useRelatedVideos = (videoId, videoTitle) => {
             videoEmbeddable: true,
             videoSyndicated: true,
             maxResults: 10,
-            q: videoTitle,
+            q: videoTitle.slice(0, 200),
           },
         });
 
@@ -261,11 +264,9 @@ export const useRelatedVideos = (videoId, videoTitle) => {
     },
     enabled: Boolean(videoId && videoTitle),
     staleTime: STALE_TIME,
-    cacheTime: CACHE_TIME,
+    gcTime: CACHE_TIME,
     refetchOnWindowFocus: false,
-    retry: (failureCount, error) => {
-      return failureCount < 2 && !error.message.includes("quota exceeded");
-    },
+    retry: false,
   });
 };
 
@@ -317,7 +318,7 @@ export const useVideoLikeMutation = () => {
         });
 
         await ensureServerSession(email);
-        return await setVideoLikeAction(videoId, action);
+        return await setVideoLikeAction(videoId, action, email);
       } catch (error) {
         Sentry.captureException(error);
         throw error;
@@ -394,7 +395,7 @@ export const useSavedVideoMutation = () => {
         });
 
         await ensureServerSession(email);
-        return await setSavedVideoAction(videoId, action);
+        return await setSavedVideoAction(videoId, action, email);
       } catch (error) {
         Sentry.captureException(error);
         throw error;
@@ -485,7 +486,7 @@ export const useVideoMutation = () => {
           return response.json();
         } else if (type === "delete") {
           await ensureServerSession(user.email);
-          return await deleteVideoAction(videoId);
+          return await deleteVideoAction(videoId, user.email);
         } else {
           throw new Error("Unsupported video operation");
         }
@@ -518,14 +519,14 @@ export const useSubscribeMutation = () => {
         });
 
         await ensureServerSession(user.email);
-        return await setSubscriptionAction(channelId, channelTitle, action);
+        return await setSubscriptionAction(channelId, channelTitle, action, user.email);
       } catch (error) {
         Sentry.captureException(error);
         throw error;
       }
     },
     onSuccess: async (data, variables) => {
-      const queryKey = ["isSubscribed", variables.channelId, user.email];
+      const queryKey = ["isSubscribed", variables.channelId, variables.email || user.email];
       queryClient.setQueryData(queryKey, variables.action === "add");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["subscriptions"] }),
@@ -565,7 +566,7 @@ export const useIsSubscribed = (channelId) => {
     },
     enabled: Boolean(isAuthenticated && token && user?.email && channelId),
     staleTime: STALE_TIME,
-    cacheTime: CACHE_TIME,
+    gcTime: CACHE_TIME,
     refetchOnWindowFocus: false,
     retry: 1,
   });

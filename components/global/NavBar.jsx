@@ -38,6 +38,47 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import BrandLogo from "@/components/global/BrandLogo";
 
+function SearchResults({ query, videos, isLoading, onSelect }) {
+  if (!query.trim()) return null;
+
+  return (
+    <Card className="search-results max-h-[min(20rem,calc(100dvh-8rem))] overflow-y-auto overflow-x-hidden p-4 shadow-lg">
+      {isLoading ? (
+        <div>
+          <Skeleton className="h-6 w-3/4 mb-3" />
+          <Skeleton className="h-6 w-1/2 mb-3" />
+          <Skeleton className="h-6 w-2/3 mb-3" />
+        </div>
+      ) : videos?.length ? (
+        <>
+          <h2 className="mb-2 text-xl font-bold text-customRed md:text-2xl">
+            Search Results
+          </h2>
+          <ul className="space-y-1">
+            {videos.map((video) => (
+              <li key={video.id} className="flex items-center">
+                <Search className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
+                <Link
+                  prefetch={false}
+                  href={`/search/${encodeURIComponent(video.snippet.title || query)}`}
+                  className="min-w-0 flex-1 break-words rounded p-2 text-sm text-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-customRed"
+                  onClick={onSelect}
+                >
+                  {video.snippet.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="break-words py-4 text-center text-sm text-muted-foreground">
+          No results found for &quot;{query}&quot;.
+        </p>
+      )}
+    </Card>
+  );
+}
+
 const NavBar = () => {
   const { user, logout } = authStore();
 
@@ -51,9 +92,9 @@ const NavBar = () => {
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(query);
-    }, 1000); // 1s delay
+    }, 1000);
 
-    return () => clearTimeout(timer); // makes the function restart on every keystroke since query is a dependency. So it will only pass a value when 500ms has elapsed without a keystroke
+    return () => clearTimeout(timer);
   }, [query]);
 
   // Handle search input changes
@@ -61,15 +102,19 @@ const NavBar = () => {
     setSearchQuery(e.target.value);
   };
 
-  // Handle search submission (Enter key or button click) - uses immediate query for responsiveness
-  const handleSearchSubmit = () => {
-    if (!query.trim()) return;
+  const closeSearch = () => {
     setIsSearchOpen(false);
-    router.push(`/search/${query}`);
     setSearchQuery("");
   };
 
+  const handleSearchSubmit = () => {
+    if (!query.trim()) return;
+    router.push(`/search/${encodeURIComponent(query.trim())}`);
+    closeSearch();
+  };
+
   const handleKeyDown = (event) => {
+    if (event.key === "Escape") closeSearch();
     if (event.key === "Enter") {
       event.preventDefault();
       handleSearchSubmit();
@@ -82,8 +127,17 @@ const NavBar = () => {
     router.push("/");
   };
 
+  const results = (
+    <SearchResults
+      query={query}
+      videos={searchVideos}
+      isLoading={isLoading || query !== debouncedQuery}
+      onSelect={closeSearch}
+    />
+  );
+
   return (
-    <nav className="app-top-nav z-50 flex h-14 shrink-0 items-center justify-between border-b border-border/70 bg-card/90 px-4 text-foreground shadow-sm shadow-black/[0.03] backdrop-blur-xl dark:bg-background dark:text-foreground sm:px-6 md:h-16">
+    <nav className="app-top-nav relative z-50 flex h-14 shrink-0 items-center justify-between border-b border-border/70 bg-card/90 px-4 text-foreground shadow-sm shadow-black/[0.03] backdrop-blur-xl dark:bg-background dark:text-foreground sm:px-6 md:h-16">
       <div className="flex items-center gap-2 sm:gap-4">
         <Button
           variant="ghost"
@@ -105,6 +159,7 @@ const NavBar = () => {
         <div className="relative">
           <Input
             type="text"
+            aria-label="Search"
             placeholder="Search"
             value={query}
             onChange={handleSearchChange}
@@ -126,63 +181,69 @@ const NavBar = () => {
               variant="ghost"
               size="icon"
               className="absolute right-8 top-1/2 transform -translate-y-1/2"
-              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              onClick={closeSearch}
             >
               <X className="h-4 w-4 text-muted-foreground" />
             </Button>
+          )}
+          {!isSearchOpen && query.trim() && (
+            <div className="absolute inset-x-0 top-full mt-2">{results}</div>
           )}
         </div>
       </div>
 
       {/* Mobile Search */}
       <div className="flex items-center gap-2 sm:gap-4">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="sm:hidden"
-          onClick={() => setIsSearchOpen(true)}
+        <Dialog
+          open={isSearchOpen}
+          onOpenChange={(open) => {
+            if (open) setIsSearchOpen(true);
+            else closeSearch();
+          }}
         >
-          <Search className="h-5 w-5" />
-        </Button>
-
-        {/* Mobile Search Dialog */}
-        <Dialog open={isSearchOpen} onOpenChange={setIsSearchOpen}>
+          <DialogPrimitive.Trigger asChild>
+            <Button variant="ghost" size="icon" className="sm:hidden" aria-label="Open search">
+              <Search className="h-5 w-5" />
+            </Button>
+          </DialogPrimitive.Trigger>
           <DialogPortal>
             <DialogPrimitive.Content
+              aria-describedby={undefined}
               className={cn(
-                "fixed top-14 z-50 w-full bg-background p-0 shadow-lg sm:hidden",
+                "fixed inset-x-0 top-14 z-[60] bg-background shadow-lg sm:hidden",
                 "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
                 "data-[state=closed]:slide-out-to-top-[48%] data-[state=open]:slide-in-from-top-[48%]",
               )}
             >
-              <div className="relative flex items-center p-4 ml-4">
+              <DialogPrimitive.Title className="sr-only">Search videos</DialogPrimitive.Title>
+              <div className="flex items-center gap-2 p-4">
                 <Input
                   type="text"
+                  aria-label="Search"
                   placeholder="Search"
                   value={query}
                   onChange={handleSearchChange}
                   onKeyDown={handleKeyDown}
-                  className="flex-1"
+                  className="min-w-0 flex-1"
                   autoFocus
                 />
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="absolute right-8 top-1/2 transform -translate-y-1/2"
                   onClick={handleSearchSubmit}
                   disabled={!query}
                   aria-label="Search"
                 >
                   <Search className="h-5 w-5" />
                 </Button>
+                <DialogPrimitive.Close asChild>
+                  <Button variant="ghost" size="icon" aria-label="Close search">
+                    <X className="h-5 w-5" />
+                  </Button>
+                </DialogPrimitive.Close>
               </div>
-              <DialogPrimitive.Close
-                className={cn(
-                  "absolute right-4 top-1/2 -translate-y-1/2 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground",
-                )}
-              >
-                <X className="h-5 w-5" />
-              </DialogPrimitive.Close>
+              {results}
             </DialogPrimitive.Content>
           </DialogPortal>
         </Dialog>
@@ -190,7 +251,7 @@ const NavBar = () => {
         {user && (
           <>
             {/* Desktop upload Button */}
-            <Link href="/studio/upload">
+            <Link prefetch={false} href="/studio/upload">
               <Button
                 variant="ghost"
                 size="icon"
@@ -216,7 +277,7 @@ const NavBar = () => {
                 <DropdownMenuLabel>Library</DropdownMenuLabel>
                 <DropdownMenuItem asChild>
                   <Link
-                    href="/saved-videos"
+                    prefetch={false} href="/saved-videos"
                     className="flex items-center gap-2"
                   >
                     <Bookmark className="h-4 w-4" />
@@ -225,7 +286,7 @@ const NavBar = () => {
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
                   <Link
-                    href="/liked-videos"
+                    prefetch={false} href="/liked-videos"
                     className="flex items-center gap-2"
                   >
                     <ThumbsUp className="h-4 w-4" />
@@ -233,7 +294,7 @@ const NavBar = () => {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/history" className="flex items-center gap-2">
+                  <Link prefetch={false} href="/history" className="flex items-center gap-2">
                     <VideoIcon className="h-4 w-4" />
                     <span>Watch history</span>
                   </Link>
@@ -286,13 +347,13 @@ const NavBar = () => {
               <DropdownMenuSeparator />
               <DropdownMenuGroup>
                 <DropdownMenuItem asChild>
-                  <Link href="/your-videos" className="flex items-center">
+                  <Link prefetch={false} href="/your-videos" className="flex items-center">
                     <VideoIcon className="mr-2 h-4 w-4" />
                     <span>Your videos</span>
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link href="/saved-videos" className="flex items-center">
+                  <Link prefetch={false} href="/saved-videos" className="flex items-center">
                     <Bookmark className="mr-2 h-4 w-4" />
                     <span>Saved videos</span>
                   </Link>
@@ -300,7 +361,7 @@ const NavBar = () => {
               </DropdownMenuGroup>
               {/* Mobile Upload Link in User Dropdown */}
               <DropdownMenuItem asChild className="sm:hidden">
-                <Link href="/studio/upload" className="flex items-center">
+                <Link prefetch={false} href="/studio/upload" className="flex items-center">
                   <Upload className="mr-2 h-4 w-4" />
                   <span>Upload video</span>
                 </Link>
@@ -308,7 +369,7 @@ const NavBar = () => {
 
               <DropdownMenuSeparator />
               <DropdownMenuItem asChild>
-                <Link href="/settings">
+                <Link prefetch={false} href="/settings">
                   <Settings className="mr-2 h-4 w-4" />
                   <span>Settings</span>
                 </Link>
@@ -320,7 +381,7 @@ const NavBar = () => {
             </DropdownMenuContent>
           </DropdownMenu>
         ) : (
-          <Link href="/auth">
+          <Link prefetch={false} href="/auth">
             <Button
               variant="default"
               className="bg-customRed hover:bg-customRed/90 h-8 px-3 sm:px-4"
@@ -332,47 +393,6 @@ const NavBar = () => {
           </Link>
         )}
       </div>
-      {/* search results */}
-      {query && (
-        <div className="app-search-results-layer pointer-events-none fixed left-0 right-0 top-14 z-[49] md:left-64 md:top-16">
-          <div className="max-w-3xl mx-auto px-2 sm:px-4 pointer-events-auto">
-            <Card className="search-results p-4 max-h-80 overflow-y-auto overflow-x-hidden shadow-lg">
-              {isLoading ? (
-                <div>
-                  {/* Example Skeleton Loaders */}
-                  <Skeleton className="h-6 w-3/4 mb-3" />
-                  <Skeleton className="h-6 w-1/2 mb-3" />
-                  <Skeleton className="h-6 w-2/3 mb-3" />
-                </div>
-              ) : searchVideos && searchVideos.length > 0 ? (
-                <>
-                  <h1 className="text-xl md:text-2xl font-bold text-customRed dark:text-customRed mb-2">
-                    Search Results
-                  </h1>
-                  <ul className="space-y-1">
-                    {searchVideos.map((video) => (
-                      <li key={video.id.videoId} className="flex items-center">
-                        <Search className="h-4 w-4 mr-2" />
-                        <Link
-                          href={`/search/${video.snippet.title || query}`}
-                          className="block p-2 text-sm rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-foreground"
-                          onClick={() => setSearchQuery("")}
-                        >
-                          {video.snippet.title}
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground text-center py-4">
-                  No results found for &quot;{query}&quot;.
-                </p>
-              )}
-            </Card>
-          </div>
-        </div>
-      )}
     </nav>
   );
 };

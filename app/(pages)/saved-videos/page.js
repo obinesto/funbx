@@ -8,7 +8,7 @@ export default async function SavedVideosPage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/auth?next=/saved-videos");
+    redirect("/auth?next=/saved-videos&session=invalid");
   }
 
   try {

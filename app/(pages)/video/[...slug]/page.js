@@ -4,7 +4,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 import { supabase } from "@/lib/supabaseConfig";
 import { getBaseUrl } from "@/lib/server/getBaseUrl";
-import env from "@/lib/envConfig";
+import { fetchYouTube } from "@/lib/server/youtube";
 
 const isUuid = (value) =>
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -60,55 +60,19 @@ const getVideoData = cache(async (videoId) => {
     return null;
   }
 
-  if (isUuid(videoId)) {
-    const uploadedVideo = await getUploadedVideoData(videoId);
-    if (uploadedVideo) return uploadedVideo;
+  if (isUuid(videoId)) return getUploadedVideoData(videoId);
+  if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+
+  try {
+    const data = await fetchYouTube("videos", {
+      part: "snippet,statistics,contentDetails",
+      id: videoId,
+    }, { revalidate: 300, tags: ["youtube-video"] });
+    return data?.items?.[0] || null;
+  } catch {
+    console.error("Unable to load YouTube video details.");
+    return null;
   }
-
-  const apiKeys = env.server.youtubeApiKeys;
-
-  if (apiKeys.length === 0) {
-    console.error("No YouTube API keys are set in environment variables.");
-    return getUploadedVideoData(videoId);
-  }
-
-  // Iterate through the keys, trying each one until a request succeeds.
-  for (const [index, apiKey] of apiKeys.entries()) {
-    try {
-      const params = new URLSearchParams({
-        part: "snippet,statistics,contentDetails",
-        id: videoId,
-        key: apiKey,
-      });
-
-      const response = await fetch(
-        `https://www.googleapis.com/youtube/v3/videos?${params.toString()}`
-      );
-
-      if (response.ok) {
-        const data = await response.json();
-        console.log(`Successfully fetched data with API key #${index + 1}`);
-        return data?.items?.[0] || null; // Success!
-      }
-
-      // If the response is not OK, log it and try the next key.
-      const errorData = await response.json();
-      console.warn(
-        `API key #${index + 1} failed with status ${response.status}: ${
-          errorData?.error?.message
-        }. Trying next key...`
-      );
-    } catch (error) {
-      console.warn(
-        `Network error with API key #${index + 1}. Trying next key...`,
-        error
-      );
-    }
-  }
-
-  // If the loop completes, all keys have failed.
-  console.error("All available YouTube API keys failed to fetch data.");
-  return getUploadedVideoData(videoId);
 });
 
 // Dynamically generate metadata
@@ -131,7 +95,7 @@ export async function generateMetadata({ params }) {
 
   const baseUrl = await getBaseUrl();
   const pageUrl = `${baseUrl}/video/${videoId}/${
-    channelIdentifier || videoData.snippet.channelId
+    encodeURIComponent(channelIdentifier || videoData.snippet.channelId)
   }`;
   const thumbnailUrl =
     videoData.snippet.thumbnails?.maxres?.url ||

@@ -10,7 +10,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { Analytics } from "@vercel/analytics/react";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
-import { getBaseUrl } from "@/lib/server/getBaseUrl";
 import env from "@/lib/envConfig";
 
 const geistSans = Geist({
@@ -23,11 +22,13 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const fallbackAppUrl = env.public.domainHost
-  ? `https://${env.public.domainHost}`
+const host = env.public.domainHost || env.server.vercelHost;
+const fallbackAppUrl = host
+  ? `https://${host}`
   : "http://localhost:3000";
 
-const baseMetadata = {
+export const metadata = {
+  metadataBase: new URL(fallbackAppUrl),
   title: "FunBx",
   description:
     "An entertainment hub for watching videos, playing games, and discovering music and movies.",
@@ -72,20 +73,6 @@ const baseMetadata = {
     images: ["/preview.png"],
   },
 };
-
-export async function generateMetadata() {
-  let baseUrl = fallbackAppUrl;
-  try {
-    baseUrl = await getBaseUrl();
-  } catch {
-    baseUrl = fallbackAppUrl;
-  }
-  return {
-    ...baseMetadata,
-    metadataBase: new URL(baseUrl),
-    openGraph: { ...baseMetadata.openGraph, url: baseUrl },
-  };
-}
 
 export default function RootLayout({ children }) {
   return (

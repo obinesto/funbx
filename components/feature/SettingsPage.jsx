@@ -41,7 +41,7 @@ function SettingsAction({ icon: Icon, title, description, href }) {
     return content;
   }
 
-  return <Link href={href}>{content}</Link>;
+  return <Link href={href} prefetch={false}>{content}</Link>;
 }
 
 export default function SettingsPageClient() {

@@ -10,7 +10,7 @@ export default async function SubscriptionsPage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/auth?next=/subscriptions");
+    redirect("/auth?next=/subscriptions&session=invalid");
   }
 
   try {

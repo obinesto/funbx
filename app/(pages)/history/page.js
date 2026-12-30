@@ -8,7 +8,7 @@ export default async function HistoryPage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/auth?next=/history");
+    redirect("/auth?next=/history&session=invalid");
   }
 
   try {

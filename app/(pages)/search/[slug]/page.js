@@ -27,15 +27,24 @@ function SearchError({ error }) {
   );
 }
 
+function decodeSearchQuery(slug) {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    // A literal percent sign in an already decoded query is valid search text.
+    return slug;
+  }
+}
+
 export default async function SearchPage({ params }) {
   const { slug } = await params;
-  const searchQuery = decodeURIComponent(slug);
+  const searchQuery = decodeSearchQuery(slug);
 
   try {
     const videos = await getSearchVideos(searchQuery);
 
     return (
-      <section className="space-y-4">
+      <section className="space-y-4 [overflow-wrap:anywhere]">
         <div>
           <h1 className="text-xl md:text-2xl font-bold text-customRed dark:text-customRed">
             Search Results for:{" "}

@@ -8,7 +8,7 @@ export default async function LikedVideosPage() {
   const user = await getCurrentUser();
 
   if (!user) {
-    redirect("/auth?next=/liked-videos");
+    redirect("/auth?next=/liked-videos&session=invalid");
   }
 
   try {

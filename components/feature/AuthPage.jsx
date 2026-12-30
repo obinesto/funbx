@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useRef, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -23,7 +23,13 @@ const getSafeNextPath = (nextPath) => {
   if (!nextPath || !nextPath.startsWith("/") || nextPath.startsWith("//")) {
     return "/";
   }
-
+  // Resolve backslashes and dot segments before checking for external redirects
+  // and paths that would send the user straight back to sign-in.
+  const destination = new URL(nextPath, "https://funbx.invalid");
+  if (destination.origin !== "https://funbx.invalid" ||
+      destination.pathname === "/auth" || destination.pathname.startsWith("/auth/")) {
+    return "/";
+  }
   return nextPath;
 };
 
@@ -50,55 +56,81 @@ export default function Auth() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = getSafeNextPath(searchParams.get("next"));
+  const needsRepair = searchParams.get("session") === "invalid";
+  const [isNavigating, startNavigation] = useTransition();
+  const [completedAttempt, setCompletedAttempt] = useState(null);
+  const redirectStarted = useRef(null);
+  const retriedDestination = useRef(null);
+  const signedInHere = useRef(false);
 
   useEffect(() => {
-    let isMounted = true;
+    if (!isAuthenticated) {
+      redirectStarted.current = null;
+      retriedDestination.current = null;
+      signedInHere.current = false;
+      return;
+    }
+    if (submitLoader || errorMessage || isNavigating) return;
+    const attempt = needsRepair ? `invalid:${nextPath}` : nextPath;
+    // A rejected cookie can redirect back to the same mounted sign-in page.
+    // Check the completed transition as well as the marker across remounts.
+    const returnedToSignIn = completedAttempt === attempt;
+    if (redirectStarted.current === attempt && !returnedToSignIn) return;
+    redirectStarted.current = attempt;
 
     const finishAuthenticatedRedirect = async () => {
-      if (!isAuthenticated) {
-        return;
-      }
-
-      if (sessionSynced || !navigator.onLine) {
-        router.replace(nextPath);
-        return;
-      }
-
-      try {
-        const didSync = await refreshSession();
-        if (isMounted && didSync) {
-          router.replace(nextPath);
+      const triedRepair = needsRepair &&
+        sessionStorage.getItem("funbx-session-repair") === nextPath;
+      if (returnedToSignIn || (triedRepair && !signedInHere.current)) {
+        // A completed transition alone cannot tell us whether the server accepted
+        // the cookie. Check it only when navigation appears to have failed.
+        const { user } = authStore.getState();
+        const response = await fetch("/api/session", { cache: "no-store" });
+        if (authStore.getState().user !== user || window.location.pathname !== "/auth") return;
+        if (response.status === 401) {
+          sessionStorage.removeItem("funbx-session-repair");
+          await authStore.getState().logout();
+          setErrorMessage("Please sign in again. Make sure your browser allows cookies.");
+          return;
         }
-      } catch (error) {
-        toast.error(
-          error.message || "Unable to finish sign in. Please try again.",
-        );
-        setErrorMessage(
-          error.message || "Unable to finish sign in. Please try again.",
-        );
+        if (!response.ok || (await response.json()).uid !== user?.uid) {
+          throw new Error("Unable to verify your session.");
+        }
+        if (retriedDestination.current === nextPath) {
+          setErrorMessage("You’re signed in, but we couldn’t open your page. Please try again.");
+          return;
+        }
+        retriedDestination.current = nextPath;
+        router.refresh();
+      } else {
+        if (needsRepair) sessionStorage.setItem("funbx-session-repair", nextPath);
+        const repair = needsRepair && !signedInHere.current;
+        if (navigator.onLine && (repair || !sessionSynced)) {
+          const synced = await refreshSession(undefined, repair);
+          if (!synced) return;
+        }
       }
+      startNavigation(() => {
+        router.replace(nextPath);
+        setCompletedAttempt(attempt);
+      });
     };
 
-    finishAuthenticatedRedirect();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isAuthenticated, nextPath, refreshSession, router, sessionSynced]);
-
-  const clearError = useCallback(() => {
-    const timer = setTimeout(() => {
-      setErrorMessage("");
-      clearStoreError();
-    }, 5000);
-    return () => clearTimeout(timer);
-  }, [clearStoreError]);
-
-  useEffect(() => {
-    if (errorMessage || error) {
-      clearError();
-    }
-  }, [errorMessage, error, clearError]);
+    finishAuthenticatedRedirect().catch(() => {
+      setErrorMessage("Unable to renew your session. Please sign in again.");
+    });
+  }, [
+    isAuthenticated,
+    nextPath,
+    refreshSession,
+    router,
+    sessionSynced,
+    needsRepair,
+    submitLoader,
+    errorMessage,
+    isNavigating,
+    completedAttempt,
+  ]);
 
   const handleChange = (e) => {
     setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -106,6 +138,10 @@ export default function Auth() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    redirectStarted.current = null;
+    retriedDestination.current = null;
+    setCompletedAttempt(null);
+    clearStoreError();
     setSubmitLoader(true);
     setErrorMessage("");
 
@@ -130,10 +166,9 @@ export default function Auth() {
         return;
       } else {
         await loginWithEmail(formData.email, formData.password);
+        signedInHere.current = true;
         toast.success("Signed in successfully.");
       }
-
-      router.replace(nextPath);
     } catch (err) {
       setErrorMessage(err.message || "Authentication failed");
       toast.error(err.message || "Authentication failed");
@@ -143,6 +178,10 @@ export default function Auth() {
   };
 
   const handleGoogleLogin = async () => {
+    redirectStarted.current = null;
+    retriedDestination.current = null;
+    setCompletedAttempt(null);
+    clearStoreError();
     setSubmitLoader(true);
     setErrorMessage("");
     try {
@@ -150,8 +189,8 @@ export default function Auth() {
       if (didLogin === false) {
         throw new Error(error || "Authentication failed");
       }
+      signedInHere.current = true;
       toast.success("Signed in with Google.");
-      router.replace(nextPath);
     } catch (err) {
       setErrorMessage(err.message || "Authentication failed");
       toast.error(err.message || "Authentication failed");
@@ -196,6 +235,9 @@ export default function Auth() {
 
           <form onSubmit={handleSubmit}>
             <CardContent className="grid gap-4">
+              {errorMessage && (
+                <p role="alert" className="text-sm text-destructive">{errorMessage}</p>
+              )}
               {isSignUp && (
                 <div className="space-y-2">
                   <Label htmlFor="username">Username</Label>

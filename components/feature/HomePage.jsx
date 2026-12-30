@@ -1,20 +1,19 @@
 "use client";
 
 import { useFeed } from "@/hooks/useQueries";
-import authStore from "@/store/authStore";
 import VideoCard from "@/components/global/VideoCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AlertTriangle } from "lucide-react";
 import { Card } from "@/components/ui/card";
 
-export default function HomeFeedClient({ initialVideos = [] }) {
-  const { isAuthenticated } = authStore();
+export default function HomeFeedClient({ initialVideos, initialVideosAt }) {
   const { data: videos, isLoading, isError, error } = useFeed({
-    initialData: !isAuthenticated && initialVideos.length ? initialVideos : undefined,
+    initialVideos,
+    initialVideosAt,
   });
 
-  if (isError) {
+  if (isError && !videos?.length) {
     return (
       <div className="p-4">
         <Alert variant="destructive">

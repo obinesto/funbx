@@ -2,6 +2,7 @@
 import { useState } from "react";
 import VideoCard from "@/components/global/VideoCard";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Card } from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -42,7 +43,11 @@ export default function LikedVideosPage({
         <h1 className="text-xl md:text-2xl font-bold text-customRed dark:text-customRed">
           Liked Videos
         </h1>
-        <Select value={sortBy} onValueChange={setSortBy}>
+        <Select
+          value={sortBy}
+          onValueChange={setSortBy}
+          disabled={!validVideos.length || !!serverLoadError}
+        >
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Sort by..." />
           </SelectTrigger>
@@ -66,9 +71,10 @@ export default function LikedVideosPage({
       ) : null}
 
       {serverLoadError ? null : !validVideos.length ? (
-        <div className="flex items-center justify-center min-h-[50vh]">
-          <p className="text-muted-foreground">No liked videos yet</p>
-        </div>
+        <Card className="p-8 text-center">
+          <h2 className="text-xl font-semibold mb-2">No liked videos yet</h2>
+          <p className="text-muted-foreground">Videos you like will appear here</p>
+        </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
           {sortedVideos.map((video) => (

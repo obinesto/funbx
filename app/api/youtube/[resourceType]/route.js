@@ -1,83 +1,70 @@
 import { NextResponse } from "next/server";
-import { headers } from "next/headers";
-import env from "@/lib/envConfig";
+import { fetchYouTube } from "@/lib/server/youtube";
 
-// Helper function to make the API call and parse the JSON response
-async function fetchYouTubeAPI(url) {
-  const response = await fetch(url);
-  const data = await response.json();
-  return { response, data };
+const videoId = /^[A-Za-z0-9_-]{11}$/;
+const searchOptions = {
+  order: ["date"],
+  relevanceLanguage: ["en"],
+  safeSearch: ["moderate"],
+  videoEmbeddable: ["true"],
+  videoSyndicated: ["true"],
+};
+
+function videoParams(query, country) {
+  const part = query.get("part");
+  if (!["snippet", "snippet,statistics,contentDetails"].includes(part)) return;
+  if (query.has("id")) {
+    const ids = query.get("id").split(",");
+    if (ids.length > 50 || !ids.every((id) => videoId.test(id))) return;
+    return { part, id: [...new Set(ids)].join(",") };
+  }
+  const regionCode = (query.get("regionCode") || country || "US").toUpperCase();
+  if (query.get("chart") !== "mostPopular" || !/^[A-Z]{2}$/.test(regionCode)) return;
+  return { part, chart: "mostPopular", regionCode, maxResults: 50 };
+}
+
+function searchParams(query) {
+  const q = query.get("q")?.trim();
+  const maxResults = Number(query.get("maxResults") || 10);
+  if (!q || q.length > 200 || !Number.isInteger(maxResults) ||
+      maxResults < 1 || maxResults > 50) return;
+  const params = { part: "snippet", type: "video", q, maxResults };
+  for (const [key, values] of Object.entries(searchOptions)) {
+    if (!query.has(key)) continue;
+    const value = query.get(key);
+    if (!values.includes(value)) return;
+    params[key] = value;
+  }
+  const category = query.get("videoCategoryId");
+  if (category && category !== "undefined") {
+    if (!/^\d{1,3}$/.test(category)) return;
+    params.videoCategoryId = category;
+  }
+  return params;
 }
 
 export async function GET(request, { params }) {
   const { resourceType } = await params;
-  const { searchParams } = new URL(request.url);
-  const [apiKey, apiKey2, apiKey3] = env.server.youtubeApiKeys;
-
-  // Vercel provides the user's country in this header. Fallback to US.
-  const country = (await headers()).get("x-vercel-ip-country") || "US";
-
-  // If fetching popular videos and no region is specified, use the user's country
-  if (
-    searchParams.get("chart") === "mostPopular" &&
-    !searchParams.has("regionCode")
-  ) {
-    searchParams.set("regionCode", country);
+  const url = new URL(request.url);
+  const query = url.searchParams;
+  const options = resourceType === "videos"
+    ? videoParams(query, request.headers.get("x-vercel-ip-country"))
+    : resourceType === "search" ? searchParams(query) : null;
+  if (!options || url.search.length > 2048) {
+    return NextResponse.json({ message: "Invalid YouTube request" }, { status: 400 });
   }
 
-  searchParams.set("key", apiKey);
-  let url = `https://www.googleapis.com/youtube/v3/${resourceType}?${searchParams.toString()}`;
-
   try {
-    let { response, data } = await fetchYouTubeAPI(url);
-
-    if (
-      !response.ok &&
-      response.status === 403 &&
-      data?.error?.message?.includes("quota")
-    ) {
-      console.log("API key 1 quota exceeded, trying API key 2...");
-
-      searchParams.set("key", apiKey2);
-      const fallbackUrlOne = `https://www.googleapis.com/youtube/v3/${resourceType}?${searchParams.toString()}`;
-
-      const fallbackResultOne = await fetchYouTubeAPI(fallbackUrlOne);
-      response = fallbackResultOne.response;
-      data = fallbackResultOne.data;
-
-      if (
-        !response.ok &&
-        response.status === 403 &&
-        data?.error?.message?.includes("quota")
-      ) {
-        console.log("API key 2 quota exceeded, trying API key 3...");
-
-        searchParams.set("key", apiKey3);
-        const fallbackUrlTwo = `https://www.googleapis.com/youtube/v3/${resourceType}?${searchParams.toString()}`;
-
-        const fallbackResultTwo = await fetchYouTubeAPI(fallbackUrlTwo);
-        response = fallbackResultTwo.response;
-        data = fallbackResultTwo.data;
-      }
-    }
-
-    if (!response.ok) {
-      console.error("YouTube API error:", data);
-      return NextResponse.json(
-        {
-          message:
-            data.error?.message || "An unknown YouTube API error occurred.",
-        },
-        { status: response.status }
-      );
-    }
-
-    return NextResponse.json(data, { status: 200 });
+    const data = await fetchYouTube(resourceType, options, {
+      revalidate: resourceType === "search" ? 3600 : 300,
+      tags: ["youtube-public"],
+    });
+    return NextResponse.json(data);
   } catch (error) {
-    console.error("Server error:", error);
-    return NextResponse.json(
-      { message: "Internal server error" },
-      { status: 500 }
-    );
+    const status = error.status || (error.name === "TimeoutError" ? 504 : 502);
+    return NextResponse.json({
+      message: error.message === "YouTube API quota exceeded"
+        ? error.message : "Unable to load YouTube results",
+    }, { status });
   }
 }
