@@ -43,7 +43,6 @@ export default withSentryConfig(nextConfig, {
   project: "funbx",
   silent: !process.env.CI,
   widenClientFileUpload: true,
-  tunnelRoute: "/monitoring",
   webpack: {
     reactComponentAnnotation: {
       enabled: true,

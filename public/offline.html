@@ -71,8 +71,13 @@
       <a href="/">Back to homepage</a>
     </main>
     <script>
-      window.addEventListener("online", () => {
-        window.location.replace("/");
+      window.addEventListener("online", async () => {
+        // The device can report a connection while the app is still unreachable.
+        const response = await fetch("/api/health", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(4000),
+        }).catch(() => null);
+        if (response?.ok) window.location.replace("/");
       });
     </script>
   </body>

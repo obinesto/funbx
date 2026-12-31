@@ -35,7 +35,12 @@ const isBrowserOffline = () =>
 // The Firebase listener and sign-in handlers can receive the same token.
 let sessionWrite;
 let syncedToken;
+let sessionExpiresAt = 0;
 let clearingSession;
+
+function hasSessionHint() {
+  return typeof document === "undefined" || document.cookie.split("; ").includes("funbx_session=1");
+}
 
 async function syncSessionCookie(token, { required = false } = {}) {
   if (!token) return false;
@@ -47,7 +52,10 @@ async function syncSessionCookie(token, { required = false } = {}) {
     return false;
   }
 
-  if (syncedToken === token && !sessionWrite) return true;
+  // A Firebase token can remain unchanged after the server cookie expires or
+  // another tab clears it. The hint is only a reason to refresh, never proof of identity.
+  if (syncedToken === token && !sessionWrite &&
+      sessionExpiresAt > Date.now() + 5 * 60 * 1000 && hasSessionHint()) return true;
   if (sessionWrite?.token !== token) {
     const previous = sessionWrite?.promise || clearingSession;
     syncedToken = undefined;
@@ -64,8 +72,10 @@ async function syncSessionCookie(token, { required = false } = {}) {
         error.status = response.status;
         throw error;
       }
+      const { expiresAt } = await response.json();
       if (sessionWrite?.token !== token) return false;
       syncedToken = token;
+      sessionExpiresAt = expiresAt;
       return true;
     })();
     sessionWrite = { token, promise };
@@ -90,10 +100,11 @@ async function syncSessionCookie(token, { required = false } = {}) {
 
 async function clearSessionCookie() {
   const hadSession = syncedToken || authStore.getState().isAuthenticated ||
-    (typeof document !== "undefined" && document.cookie.split("; ").includes("funbx_session=1"));
+    (typeof document !== "undefined" && hasSessionHint());
   const pending = sessionWrite?.promise;
   sessionWrite = undefined;
   syncedToken = undefined;
+  sessionExpiresAt = 0;
   if (isBrowserOffline()) return;
   if (clearingSession) return clearingSession;
   if (!pending && !hadSession) return;
@@ -625,7 +636,9 @@ onIdTokenChanged(auth, async (currentUser) => {
       const sessionSynced = await syncSessionCookie(token);
       // If getIdToken() succeeds, Firebase has handled token refresh if needed.
       // The token is valid.
-      if (token && auth.currentUser === currentUser) {
+      if (token && auth.currentUser === currentUser &&
+          (!sessionWrite || sessionWrite.token === token) &&
+          (!syncedToken || syncedToken === token)) {
         authStore.setState({
           user: currentUser,
           token,
@@ -680,6 +693,12 @@ if (typeof window !== "undefined") {
     const currentUser = auth.currentUser;
 
     if (!currentUser) {
+      await clearSessionCookie();
+      if (!auth.currentUser) {
+        authStore.setState({
+          user: null, token: null, sessionSynced: false, isAuthenticated: false, loading: false,
+        });
+      }
       return;
     }
 

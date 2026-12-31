@@ -22,14 +22,15 @@ test("home reuses a fresh snapshot and fetches new videos when it becomes stale"
   const refreshed = [{ id: "refreshed" }];
   const initialVideosAt = Date.now();
   let requests = 0;
+  const client = new QueryClient();
   const useFeed = loadFeed({
+    useQueryClient: () => client,
     fetchGuestFeed: async () => {
       requests++;
       return refreshed;
     },
   });
   const options = useFeed({ initialVideos: snapshot, initialVideosAt });
-  const client = new QueryClient();
   const observer = new QueryObserver(client, options);
   const unsubscribe = observer.subscribe(() => {});
   try {
@@ -48,6 +49,7 @@ test("home reuses a fresh snapshot and fetches new videos when it becomes stale"
 });
 
 test("signed-in feed uses recent unique interactions and samples the full recommendation pool", async () => {
+  const client = new QueryClient();
   const ids = Array.from({ length: 11 }, (_, i) => String(i).padStart(11, "0"));
   const interactions = ids.map((video_id, i) => ({
     video_id,
@@ -57,6 +59,7 @@ test("signed-in feed uses recent unique interactions and samples the full recomm
   const popular = [{ id: "popular" }];
   let pool;
   const useFeed = loadFeed({
+    useQueryClient: () => client,
     authStore: () => ({ isAuthenticated: true, token: "fixture", user: { email: "a@example.test" } }),
     fetchWithAuth: async (url) => Response.json(url.startsWith("/api/history")
       ? { watchHistory: interactions.slice(1) }
@@ -88,6 +91,7 @@ test("signed-in feed uses recent unique interactions and samples the full recomm
   assert.equal(feed.length, 50);
   assert.equal(feed[0].id, "popular");
   assert.equal(feed[1].id, ids[9] + "49");
+  client.clear();
 });
 
 test("worker upgrades discard private data and preserve the offline shell", async () => {
@@ -232,7 +236,7 @@ test("login and logout write once and concurrent actions reuse the session", asy
     async fetch(url, options) {
       assert.equal(url, "/api/session");
       calls.push(options.method);
-      return new Response("{}");
+      return Response.json({ expiresAt: Date.now() + 5 * 86400000 });
     },
   });
   await listener(null);

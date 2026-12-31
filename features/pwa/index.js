@@ -61,7 +61,7 @@ function NetworkStatusNotice() {
       showNotice({
         type: "offline",
         title: "You are offline",
-        message: "Cached pages and media remain available where possible.",
+        message: "Reconnect to load videos, search and update your library.",
       });
     };
 
@@ -166,8 +166,7 @@ function InstallPrompt() {
       ) : (
         <div>
           <p className="text-sm text-muted-foreground mb-4">
-            Install our app for a better experience with offline access and
-            faster loading times.
+            Add FunBx to your home screen for quick access.
           </p>
           <Button onClick={triggerInstallPrompt}>
             <Plus className="h-4 w-4 mr-2" />

@@ -8,12 +8,8 @@ Sentry.init({
   dsn: "https://503ec4cf53e2c60292be43727a8ed590@o4508781691863040.ingest.de.sentry.io/4508938973610064",
 
   // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
-  tracesSampleRate: 1,
+  tracesSampleRate: process.env.NODE_ENV === "production" ? 0.1 : 1,
 
   // Setting this option to true will print useful information to the console while you're setting up Sentry.
   debug: false,
 });
-
-// Use metrics in both server and client code
-Sentry.metrics.count('user_action', 1);
-Sentry.metrics.distribution('api_response_time', 150);

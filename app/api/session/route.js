@@ -24,11 +24,12 @@ export async function POST(request) {
       return NextResponse.json({ error: "ID token is required" }, { status: 400 });
     }
 
+    const expiresAt = Date.now() + SESSION_DURATION;
     const sessionCookie = await getFirebaseAdminAuth().createSessionCookie(idToken, {
       expiresIn: SESSION_DURATION,
     });
 
-    const response = NextResponse.json({ success: true });
+    const response = NextResponse.json({ success: true, expiresAt });
     response.headers.set("Cache-Control", "private, no-store");
     response.cookies.set({
       name: SESSION_COOKIE_NAME,

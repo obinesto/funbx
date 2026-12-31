@@ -20,6 +20,7 @@ const CACHE_TIME = 1000 * 60 * 60 * 24 * 7; // 1 week
 
 export const useFeed = ({ initialVideos = [], initialVideosAt } = {}) => {
   const { isAuthenticated, token, user } = authStore();
+  const queryClient = useQueryClient();
 
   return useQuery({
     queryKey: ["feed", isAuthenticated ? user?.email : null],
@@ -84,10 +85,16 @@ export const useFeed = ({ initialVideos = [], initialVideosAt } = {}) => {
                   video,
                 ]),
               );
-              const searchPromises = [...seeds.values()].map(
-                (video) =>
-                  axios
-                    .get("/api/youtube/search", {
+              const searchPromises = [...seeds.values()].map((video) =>
+                queryClient.fetchQuery({
+                  // Only public search results are shared. The feed itself is account-scoped.
+                  queryKey: ["feed-search", video.snippet.title, video.snippet.categoryId],
+                  staleTime: 3600000,
+                  gcTime: 3600000,
+                  retry: false,
+                  queryFn: async ({ signal }) => {
+                    const { data } = await axios.get("/api/youtube/search", {
+                      signal,
                       params: {
                         part: "snippet",
                         type: "video",
@@ -99,19 +106,16 @@ export const useFeed = ({ initialVideos = [], initialVideosAt } = {}) => {
                         safeSearch: "moderate",
                         videoEmbeddable: true,
                       },
-                    })
-                    .catch(() => ({ data: { items: [] } })), // Handle individual search failures gracefully
+                    });
+                    return (data.items || []).map((item) => item.id.videoId).filter(Boolean);
+                  },
+                }).catch(() => []),
               );
 
               const searchResults = await Promise.all(searchPromises);
 
               // Combine all results and remove duplicates
-              const allSearchItems = searchResults.flatMap(
-                (result) => result.data.items || [],
-              );
-              const uniqueVideoIds = [...new Set(
-                allSearchItems.map((item) => item.id.videoId).filter(Boolean),
-              )];
+              const uniqueVideoIds = [...new Set(searchResults.flat())];
 
               if (uniqueVideoIds.length > 0) {
                 Sentry.addBreadcrumb({
